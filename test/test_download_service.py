@@ -4,6 +4,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from config import author_daily_cap
 from services.download_service import (
 	DownloadQuotaExceededError,
 	DownloadService,
@@ -103,26 +104,37 @@ def test_inspect_novel(tmp_path: Path) -> None:
 	assert offer.has_series is False
 
 
-def test_guest_author_quota_is_one(tmp_path: Path) -> None:
+def _fill_author_quota(service: DownloadService, user_id: int, *, member: bool) -> int:
+	cap = author_daily_cap(member=member)
+	for _ in range(cap):
+		service.reserve_author_quota(user_id)
+	return cap
+
+
+def test_guest_author_quota_stops_at_cap(tmp_path: Path) -> None:
 	service = _service(tmp_path, FakeSource(_novel()))
-	service.reserve_author_quota(42)
+	cap = _fill_author_quota(service, 42, member=False)
 	try:
 		service.reserve_author_quota(42)
 	except DownloadQuotaExceededError as exc:
 		assert exc.is_member is False
+		assert exc.limit == cap
+		assert exc.used == cap
 		return
-	raise AssertionError("非会员第二次作者下载应该被拒绝")
+	raise AssertionError(f"非会员第 {cap + 1} 次作者下载应该被拒绝")
 
 
-def test_member_author_quota_is_higher(tmp_path: Path) -> None:
+def test_member_author_quota_stops_at_higher_cap(tmp_path: Path) -> None:
 	service = _service(tmp_path, FakeSource(_novel()))
 	expires = datetime.now(timezone.utc) + timedelta(days=30)
 	service.members.set_expires_at(42, expires, months=1, action="grant")
-	for _ in range(6):
-		service.reserve_author_quota(42)
+	assert author_daily_cap(member=True) > author_daily_cap(member=False)
+	cap = _fill_author_quota(service, 42, member=True)
 	try:
 		service.reserve_author_quota(42)
 	except DownloadQuotaExceededError as exc:
 		assert exc.is_member is True
+		assert exc.limit == cap
+		assert exc.used == cap
 		return
-	raise AssertionError("会员第 7 次作者下载应该被拒绝")
+	raise AssertionError(f"会员第 {cap + 1} 次作者下载应该被拒绝")
