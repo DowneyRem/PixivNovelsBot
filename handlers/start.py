@@ -19,8 +19,8 @@ USER_COMMANDS = (
 ADMIN_COMMANDS = (
 	"",
 	"管理员：",
-	"/notice <内容> - 向私聊用户群发公告",
 	"/sync - 把运营数据同步到私有仓库",
+	"/notice <内容> - 向私聊用户群发公告",
 	"/codeadd [月数] [数量] - 生成或查看激活码",
 	"/coderemove <激活码> - 作废激活码",
 	"/grant <用户ID> <月数> - 手动增减会员",

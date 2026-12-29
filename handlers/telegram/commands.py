@@ -21,11 +21,11 @@ USER_COMMANDS: tuple[BotCommand, ...] = (
 	BotCommand("redeem", "激活或查询会员"),
 )
 ADMIN_COMMANDS: tuple[BotCommand, ...] = USER_COMMANDS + (
+	BotCommand("sync", "同步运营数据"),
+	BotCommand("notice", "群发公告"),
 	BotCommand("codeadd", "生成激活码"),
 	BotCommand("coderemove", "作废激活码"),
-	BotCommand("notice", "群发公告"),
 	BotCommand("grant", "手动增减会员"),
-	BotCommand("sync", "同步运营数据"),
 )
 
 # True 表示这个进程已经给该用户写过管理员菜单。
