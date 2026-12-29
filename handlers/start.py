@@ -43,15 +43,19 @@ def sponsor_text() -> str:
 	member_cap = author_daily_cap(member=True)
 	guest_cap = author_daily_cap(member=False)
 	return "\n".join([
-		"会员用于分担服务器成本。",
-		f"作者整包下载：会员每天 {member_cap} 次，非会员每天 {guest_cap} 次（UTC+8 重置）。",
-		"单篇和系列不限次数。",
+		"🎁 当前会员权益：",
+		f"作者打包下载：",
+		f"👑 会员用户：每天 {member_cap} 次（已计入补偿）",
+		f"👤 一般用户：每天 {guest_cap} 次（已计入补偿）",
+		f"近期因 Bot 服务过于不稳定，现增加1次作为补偿",
 		"",
-		"购买会员激活码（爱发电）：",
+		"💜 购买会员激活码（爱发电）：",
 		SPONSOR_URL,
-		"付款后把激活码私聊发给 Bot：/redeem <激活码>",
+		"付款后在爱发电收到激活码 → 私聊 Bot 发送：/redeem <激活码>",
+		"⚠️ 注意：@FurryReadingBot 与 @PixivNBot 会员不通用",
+		"会员费用将优先用于续费下一年度的服务器",
 		"",
-		"代码：",
+		"💖 Github Sponsor：",
 		GITHUB_URL,
 	])
 
