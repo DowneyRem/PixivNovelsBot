@@ -61,8 +61,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 	if message is None:
 		return
 	await message.reply_text("\n".join([
-		"向我发送 Pixiv 或 Linpx 的小说、系列或作者链接。",
-		"我把它打包成 txt 或 zip 发回这个对话。",
+		f"你好，我是 Pixiv 小说下载 Bot",
+		f"向我发送 Pixiv 小说链接即可下载小说",
 	]))
 
 
