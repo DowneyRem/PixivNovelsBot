@@ -36,7 +36,7 @@ LOCAL_FILE_KEEP_SECONDS = int(FILE_CACHE_TTL_DAYS * 24 * 3600)
 
 # 只有作者整包计次，按 UTC+8 自然日。单篇和系列不扣。没有公开分享加次。
 # 非会员当天上限 = min(基础, 非会员封顶)。
-AUTHOR_DOWNLOAD_DAILY_LIMIT = 1
+AUTHOR_DOWNLOAD_DAILY_LIMIT = 2
 # 非会员封顶。基础次数调高时不会超过这个数。
 AUTHOR_DOWNLOAD_MAX_DAILY_LIMIT = 5
 # 会员在基础上额外增加的次数。
