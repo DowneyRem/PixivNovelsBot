@@ -1,0 +1,175 @@
+name: Deploy to Server
+
+on:
+  push:
+    branches: [ deploy ]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-pixivnovelsbot
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Run tests
+        run: uv run --no-sync pytest test -q
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          PIXIV_TOKENS: ${{ secrets.PIXIV_TOKENS }}
+          PIXIV_COOKIE: ${{ secrets.PIXIV_COOKIE }}
+          PIXIV_API: ${{ secrets.PIXIV_API }}
+          TEST_CHANNEL: ${{ secrets.TEST_CHANNEL }}
+          PRIVATE_REPO: ${{ secrets.PRIVATE_REPO }}
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SSH_PORT }}
+          command_timeout: 20m
+          envs: GITHUB_TOKEN,BOT_TOKEN,PIXIV_TOKENS,PIXIV_COOKIE,PIXIV_API,TEST_CHANNEL,PRIVATE_REPO,PRIVATE_REPO_TOKEN
+          # 不要打开 script_stop：drone-ssh 会按换行拆脚本，弄坏 if/else。
+          script: |
+            set -Eeuo pipefail
+            trap 'echo "部署失败：第 $LINENO 行，退出码 $?"' ERR
+
+            APP_DIR="/root/PixivNovelsBot"
+            DATA_DIR="$APP_DIR/data"
+            REPO_URL="https://github.com/DowneyRem/PixivNovelsBot.git"
+
+            if [ -z "${PRIVATE_REPO:-}" ] || [ -z "${PRIVATE_REPO_TOKEN:-}" ]; then
+              echo "PRIVATE_REPO 或 PRIVATE_REPO_TOKEN 为空，无法同步私有数据仓库" >&2
+              exit 1
+            fi
+
+            auth_git() {
+              if [ -z "${GITHUB_TOKEN:-}" ]; then
+                echo "GITHUB_TOKEN 为空，无法拉取仓库" >&2
+                exit 1
+              fi
+              basic=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w 0)
+              git -c "http.extraheader=AUTHORIZATION: basic ${basic}" "$@"
+            }
+
+            if [ ! -d "$APP_DIR/.git" ]; then
+              echo "首次部署，正在克隆代码仓库..."
+              rm -rf "$APP_DIR"
+              auth_git clone -b deploy "$REPO_URL" "$APP_DIR"
+            fi
+
+            cd "$APP_DIR"
+            git remote set-url origin "$REPO_URL"
+            auth_git fetch origin deploy
+            git reset --hard origin/deploy
+
+            # data/ 被父仓库忽略。已有的嵌套仓库不要删，运行期 JSON 在里面。
+            if [ ! -d "$DATA_DIR/.git" ]; then
+              echo "首次部署，正在克隆私有数据仓库..."
+              rm -rf "$DATA_DIR"
+              git clone "https://oauth2:${PRIVATE_REPO_TOKEN}@github.com/${PRIVATE_REPO}.git" "$DATA_DIR"
+            fi
+            if ! git config --global --get-all safe.directory 2>/dev/null | grep -Fxq "$DATA_DIR"; then
+              git config --global --add safe.directory "$DATA_DIR"
+            fi
+            branch=$(git -C "$DATA_DIR" rev-parse --abbrev-ref HEAD)
+            if [ "$branch" != "data" ]; then
+              echo "私有数据仓库当前分支是 $branch，需要默认分支 data" >&2
+              exit 1
+            fi
+
+            if ! command -v uv >/dev/null 2>&1; then
+              echo "正在安装 uv..."
+              curl -LsSf https://astral.sh/uv/install.sh | sh
+            fi
+            export PATH="$HOME/.local/bin:$PATH"
+            uv sync --frozen
+            .venv/bin/python deploy/write_env.py
+
+            cp deploy/pixivnovelsbot.service /etc/systemd/system/pixivnovelsbot.service
+            cp deploy/pixivnovelsbot-sync.service /etc/systemd/system/pixivnovelsbot-sync.service
+            cp deploy/pixivnovelsbot-sync.timer /etc/systemd/system/pixivnovelsbot-sync.timer
+            systemctl daemon-reload
+            systemctl enable pixivnovelsbot
+            systemctl enable pixivnovelsbot-sync.timer
+
+            # 先停写者再同步。无论后面成功失败，退出时都把 Bot 和定时器拉起来。
+            cleanup() {
+              rc=$?
+              trap - EXIT
+              systemctl start pixivnovelsbot >/dev/null 2>&1 || true
+              systemctl restart pixivnovelsbot-sync.timer >/dev/null 2>&1 || true
+              exit "$rc"
+            }
+            trap cleanup EXIT
+
+            systemctl stop pixivnovelsbot-sync.timer 2>/dev/null || true
+            if systemctl is-active --quiet pixivnovelsbot-sync.timer; then
+              echo "定时器 pixivnovelsbot-sync.timer 未能停止，放弃本次数据同步" >&2
+              exit 1
+            fi
+
+            wait_inactive() {
+              for _ in $(seq 1 60); do
+                systemctl is-active --quiet "$1" || return 0
+                sleep 2
+              done
+              echo "等待 $1 结束超时，继续同步（sync_data.py 会靠同步锁串行）" >&2
+              return 1
+            }
+            wait_inactive pixivnovelsbot-sync.service || true
+
+            systemctl stop pixivnovelsbot 2>/dev/null || true
+            if systemctl is-active --quiet pixivnovelsbot; then
+              echo "pixivnovelsbot 未能停止，放弃本次数据同步" >&2
+              exit 1
+            fi
+
+            "$APP_DIR/.venv/bin/python" "$APP_DIR/script/sync_data.py"
+            git -C "$DATA_DIR" diff --check
+            dirty=$(git -C "$DATA_DIR" status --porcelain --untracked-files=no)
+            if [ -n "$dirty" ]; then
+              echo "数据仓库同步后仍有未提交改动，部署失败：" >&2
+              echo "$dirty" >&2
+              exit 1
+            fi
+
+            systemctl start pixivnovelsbot
+            systemctl restart pixivnovelsbot-sync.timer
+            trap - EXIT
+
+            sleep 5
+            if ! systemctl is-active --quiet pixivnovelsbot; then
+              echo "pixivnovelsbot 启动失败，最近日志："
+              journalctl -u pixivnovelsbot -n 50 --no-pager || true
+              exit 1
+            fi
+            echo "部署完成：pixivnovelsbot 正在运行。"

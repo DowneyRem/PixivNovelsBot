@@ -1,0 +1,10 @@
+[Unit]
+Description=Run PixivNovelsBot Data Sync every hour
+
+[Timer]
+Unit=pixivnovelsbot-sync.service
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

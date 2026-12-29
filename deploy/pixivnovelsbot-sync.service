@@ -1,0 +1,14 @@
+[Unit]
+Description=PixivNovelsBot Data Sync
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/PixivNovelsBot
+# 脚本内部等同步锁最多 60 秒；TimeoutStartSec 留出 git 执行时间
+TimeoutStartSec=180
+ExecStart=/root/PixivNovelsBot/.venv/bin/python /root/PixivNovelsBot/script/sync_data.py
+StandardOutput=journal
+StandardError=journal

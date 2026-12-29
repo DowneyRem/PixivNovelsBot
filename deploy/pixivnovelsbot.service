@@ -1,0 +1,16 @@
+[Unit]
+Description=PixivNovelsBot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/PixivNovelsBot
+ExecStart=/root/PixivNovelsBot/.venv/bin/python bot.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
