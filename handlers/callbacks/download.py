@@ -118,14 +118,6 @@ async def choose_series_format(update: Update, link: str) -> None:
 		await query.edit_message_text(text, reply_markup=markup)
 
 
-async def _finish(query, outcome: DownloadOutcome) -> None:
-	if query is not None and outcome.artifact is not None:
-		try:
-			await query.edit_message_text("文件已发送。")
-		except Exception:
-			logger.warning("更新下载完成提示失败", exc_info=True)
-
-
 def _background_author_pack(action: str, user: User | None, context, service: DownloadService, link: str) -> bool:
 	if action != "dan" or user is None or getattr(context, "application", None) is None:
 		return False
@@ -192,7 +184,6 @@ async def _run_author_pack(update, context, *, service, link, user, chat_id) -> 
 	if outcome.format_choice_link:
 		await choose_series_format(update, outcome.format_choice_link)
 		return
-	await _finish(query, outcome)
 
 
 async def download(update: Update, context: ContextTypes.DEFAULT_TYPE, *, data: str) -> None:
@@ -226,4 +217,3 @@ async def download(update: Update, context: ContextTypes.DEFAULT_TYPE, *, data: 
 	if outcome.format_choice_link:
 		await choose_series_format(update, outcome.format_choice_link)
 		return
-	await _finish(query, outcome)
